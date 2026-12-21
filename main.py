@@ -21,6 +21,7 @@ JIRA_API_TOKEN = os.environ["JIRA_API_TOKEN"]
 
 auth = HTTPBasicAuth(JIRA_EMAIL, JIRA_API_TOKEN)
 headers = {"Accept": "application/json", "Content-Type": "application/json"}
+HTTP_TIMEOUT = (5, 30)  # Seconds to connect and to wait between reads.
 
 TIMEZONE_NAME = os.environ.get("TIMEZONE", "Europe/Prague")
 try:
@@ -79,7 +80,9 @@ def count_working_days(start_date: date, end_date: date) -> int:
 # =====================================================================
 def get_current_user_account_id() -> str:
     """Fetch the Jira account ID of the authenticated user."""
-    resp = requests.get(f"{JIRA_DOMAIN}/rest/api/3/myself", auth=auth, headers=headers)
+    resp = requests.get(
+        f"{JIRA_DOMAIN}/rest/api/3/myself", auth=auth, headers=headers, timeout=HTTP_TIMEOUT
+    )
     resp.raise_for_status()
     return resp.json()["accountId"]
 
@@ -112,7 +115,7 @@ def fetch_all_worklogs_for_issue(issue_id_or_key: str) -> list:
     while True:
         url = f"{JIRA_DOMAIN}/rest/api/3/issue/{issue_id_or_key}/worklog"
         params = {"startAt": start_at, "maxResults": max_results}
-        resp = requests.get(url, auth=auth, headers=headers, params=params)
+        resp = requests.get(url, auth=auth, headers=headers, params=params, timeout=HTTP_TIMEOUT)
         resp.raise_for_status()
         data = resp.json()
 
@@ -151,7 +154,7 @@ def get_balance_summary():
     payload = {"jql": jql, "fields": ["worklog"], "maxResults": 50}
 
     while True:
-        resp = requests.post(search_url, auth=auth, headers=headers, json=payload)
+        resp = requests.post(search_url, auth=auth, headers=headers, json=payload, timeout=HTTP_TIMEOUT)
         resp.raise_for_status()
         data = resp.json()
         issues.extend(data["issues"])
@@ -206,4 +209,9 @@ def get_balance_summary():
 
 
 if __name__ == "__main__":
-    get_balance_summary()
+    try:
+        get_balance_summary()
+    except requests.exceptions.Timeout:
+        raise SystemExit("Jira request timed out. Check your connection and try again.") from None
+    except requests.exceptions.ConnectionError:
+        raise SystemExit("Jira connection failed. Check JIRA_DOMAIN and your network.") from None
