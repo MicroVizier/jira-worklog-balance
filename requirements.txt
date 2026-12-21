@@ -1,2 +1,3 @@
-# Python 3.9+ with system time zone data.
+# Python 3.11+ with system time zone data.
+holidays==0.111
 requests

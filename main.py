@@ -1,132 +1,85 @@
 #!/usr/bin/env python3
 
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, timedelta
 import os
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+import holidays
 import requests
 from requests.auth import HTTPBasicAuth
 
-# --- Konfigurace připojení k Jira ---
+# --- Jira connection settings ---
+for name in ("JIRA_DOMAIN", "JIRA_EMAIL", "JIRA_API_TOKEN"):
+    if not os.environ.get(name, "").strip():
+        raise SystemExit(f"Missing or empty required environment variable: {name}")
+
 JIRA_DOMAIN = os.environ["JIRA_DOMAIN"].rstrip("/")
 JIRA_EMAIL = os.environ["JIRA_EMAIL"]
 JIRA_API_TOKEN = os.environ["JIRA_API_TOKEN"]
 
 auth = HTTPBasicAuth(JIRA_EMAIL, JIRA_API_TOKEN)
 headers = {"Accept": "application/json", "Content-Type": "application/json"}
-TZ_PRAGUE = ZoneInfo("Europe/Prague")
+
+TIMEZONE_NAME = os.environ.get("TIMEZONE", "Europe/Prague")
+try:
+    TIMEZONE = ZoneInfo(TIMEZONE_NAME)
+except (ZoneInfoNotFoundError, ValueError):
+    raise SystemExit(f"Invalid or unavailable time zone: {TIMEZONE_NAME!r}") from None
 
 
 # =====================================================================
-# 1. ČESKÉ STÁTNÍ A OSTATNÍ SVÁTKY (zákon č. 245/2000 Sb.)
+# 1. WORKING CALENDAR
 # =====================================================================
-def get_easter_sunday(year: int) -> date:
-    """Výpočet data Velikonoční neděle (Meeus/Jones/Butcher algoritmus)."""
-    a = year % 19
-    b = year // 100
-    c = year % 100
-    d = b // 4
-    e = b % 4
-    f = (b + 8) // 25
-    g = (b - f + 1) // 3
-    h = (19 * a + b - d - g + 15) % 30
-    i = c // 4
-    k = c % 4
-    l = (32 + 2 * e + 2 * i - h - k) % 7
-    m = (a + 11 * h + 22 * l) // 451
-    month = (h + l - 7 * m + 114) // 31
-    day = ((h + l - 7 * m + 114) % 31) + 1
-    return date(year, month, day)
+COUNTRY = os.environ.get("COUNTRY", "CZ").strip().upper()
+SUBDIVISION = os.environ.get("SUBDIVISION", "").strip().upper() or None
 
+if COUNTRY not in holidays.list_supported_countries():
+    raise SystemExit(f"Unsupported COUNTRY: {COUNTRY!r}")
 
-def get_czech_holidays(year: int) -> set[date]:
-    """Vrátí množinu všech českých svátků pro daný rok dle zákona č. 245/2000 Sb."""
-    holidays = {
-        date(year, 1, 1),  # Den obnovy sam. čes. státu a Nový rok
-        date(year, 5, 1),  # Svátek práce
-        date(year, 5, 8),  # Den vítězství
-        date(year, 7, 5),  # Den slovanských věrozvěstů Cyrila a Metoděje
-        date(year, 7, 6),  # Den upálení mistra Jana Husa
-        date(year, 9, 28),  # Den české státnosti
-        date(year, 10, 28),  # Den vzniku samostatného československého státu
-        date(
-            year, 11, 17
-        ),  # Den boje za svobodu a demokracii a Mezinárodní den studentstva
-        date(year, 12, 24),  # Štědrý den
-        date(year, 12, 25),  # 1. svátek vánoční
-        date(year, 12, 26),  # 2. svátek vánoční
-    }
-    easter_sunday = get_easter_sunday(year)
-    holidays.add(easter_sunday - timedelta(days=2))  # Velký pátek
-    holidays.add(easter_sunday + timedelta(days=1))  # Velikonoční pondělí
-    return holidays
+try:
+    calendar = holidays.country_holidays(COUNTRY, subdiv=SUBDIVISION)
+except NotImplementedError:
+    raise SystemExit(f"Unsupported SUBDIVISION for {COUNTRY}: {SUBDIVISION!r}") from None
 
 
 def count_working_days(start_date: date, end_date: date) -> int:
-    """
-    Spočítá počet dnů N v období [start_date, end_date], které:
-    a) jsou pondělí až pátek,
-    b) a zároveň NEJSOU českým svátkem dle zákona č. 245/2000 Sb.
-    """
-    working_days = 0
-    curr = start_date
-    holidays_cache = {}
-
-    while curr <= end_date:
-        if curr.year not in holidays_cache:
-            holidays_cache[curr.year] = get_czech_holidays(curr.year)
-
-        if curr.weekday() < 5 and curr not in holidays_cache[curr.year]:
-            working_days += 1
-
-        curr += timedelta(days=1)
-
-    return working_days
+    """Count working days in the configured calendar, including both endpoints."""
+    if start_date > end_date:
+        return 0
+    return calendar.get_working_days_count(start_date, end_date)
 
 
 # =====================================================================
-# 2. ČASOVÉ OBDOBÍ A REST API JIRA
+# 2. REPORTING PERIOD AND JIRA REST API
 # =====================================================================
 def get_current_user_account_id() -> str:
-    """Načte accountId přihlášeného uživatele."""
+    """Fetch the Jira account ID of the authenticated user."""
     resp = requests.get(f"{JIRA_DOMAIN}/rest/api/3/myself", auth=auth, headers=headers)
     resp.raise_for_status()
     return resp.json()["accountId"]
 
 
-def get_target_period():
-    """Určí přesné sledované období (včetně výjimky pro 1. den v měsíci)."""
-    now = datetime.now(TZ_PRAGUE)
-    today = now.date()
+def get_target_period() -> tuple[date, date]:
+    """Return inclusive local dates through yesterday, covering the previous month on the first."""
+    yesterday = datetime.now(TIMEZONE).date() - timedelta(days=1)
+    return yesterday.replace(day=1), yesterday
 
-    if today.day == 1:
-        # 1. den v měsíci -> celý předchozí kalendářní měsíc
-        first_of_this_month = today.replace(day=1)
-        last_of_prev_month = first_of_this_month - timedelta(days=1)
-        first_of_prev_month = last_of_prev_month.replace(day=1)
 
-        start_dt = datetime.combine(first_of_prev_month, time.min, tzinfo=TZ_PRAGUE)
-        end_dt = datetime.combine(last_of_prev_month, time.max, tzinfo=TZ_PRAGUE)
-        jql = (
-            "worklogAuthor = currentUser() AND worklogDate >= startOfMonth('-1M') "
-            "AND worklogDate <= endOfMonth('-1M')"
-        )
-    else:
-        # Běžný den -> od 1. dne aktuálního měsíce do včerejška 23:59:59
-        start_of_month = today.replace(day=1)
-        yesterday = today - timedelta(days=1)
-
-        start_dt = datetime.combine(start_of_month, time.min, tzinfo=TZ_PRAGUE)
-        end_dt = datetime.combine(yesterday, time.max, tzinfo=TZ_PRAGUE)
-        jql = (
-            "worklogAuthor = currentUser() AND worklogDate >= startOfMonth() "
-            "AND worklogDate < startOfDay()"
-        )
-
-    return start_dt, end_dt, jql
+def build_worklog_jql(start_date: date, end_date: date) -> str:
+    """Find candidate issues even when Jira and the report use different calendar dates."""
+    # UTC-12 and UTC+14 can place the same instant two calendar days apart.
+    margin = timedelta(days=2)
+    search_start = start_date - margin
+    search_end_exclusive = end_date + timedelta(days=1) + margin
+    return (
+        'worklogAuthor = currentUser() '
+        f'AND worklogDate >= "{search_start:%Y/%m/%d}" '
+        f'AND worklogDate < "{search_end_exclusive:%Y/%m/%d}"'
+    )
 
 
 def fetch_all_worklogs_for_issue(issue_id_or_key: str) -> list:
-    """Dopaginuje worklogy pro úkoly s více než 20 záznamy."""
+    """Fetch all pages of worklogs for an issue."""
     worklogs = []
     start_at = 0
     max_results = 100
@@ -149,7 +102,7 @@ def fetch_all_worklogs_for_issue(issue_id_or_key: str) -> list:
 
 
 def format_duration(seconds: int) -> str:
-    """Formátuje sekundy na řetězec 'X h YY m'."""
+    """Format the absolute duration in seconds as 'X h YY m'."""
     abs_sec = abs(seconds)
     hours = abs_sec // 3600
     mins = (abs_sec % 3600) // 60
@@ -157,16 +110,14 @@ def format_duration(seconds: int) -> str:
 
 
 # =====================================================================
-# 3. HLAVNÍ VÝPOČET A SOUHRN
+# 3. BALANCE CALCULATION AND SUMMARY
 # =====================================================================
 def get_balance_summary():
     my_account_id = get_current_user_account_id()
-    start_dt, end_dt, jql = get_target_period()
+    start_date, end_date = get_target_period()
+    jql = build_worklog_jql(start_date, end_date)
 
-    start_date = start_dt.date()
-    end_date = end_dt.date()
-
-    # Norma fondu pracovní doby
+    # Calculate expected working time based on an eight-hour workday.
     N = count_working_days(start_date, end_date)
     norm_seconds = N * 28800  # N × 8 h × 3600 s
 
@@ -186,7 +137,7 @@ def get_balance_summary():
             break
         payload = {**payload, "nextPageToken": next_token}
 
-    # Procházení worklogů a sčítání času
+    # Sum the time logged across all matching issues.
     worked_seconds = 0
 
     for issue in issues:
@@ -200,34 +151,31 @@ def get_balance_summary():
             worklogs = wl_field.get("worklogs", [])
 
         for wl in worklogs:
-            # Kontrola autora
+            # Only count the current user's worklogs.
             if wl.get("author", {}).get("accountId") != my_account_id:
                 continue
 
-            # Kontrola data started (včetně víkendů a svátků)
-            started_raw = wl.get("started")
-            # Python 3.9 expects +01:00 instead of Jira's +0100.
-            if started_raw[-5:-4] in ("+", "-") and started_raw[-4:].isdigit():
-                started_raw = started_raw[:-2] + ":" + started_raw[-2:]
-            started_dt = datetime.fromisoformat(started_raw)
-
-            if start_dt <= started_dt <= end_dt:
+            # Remove the JQL margin using the worklog's date in the reporting time zone.
+            started = datetime.fromisoformat(wl["started"])
+            if start_date <= started.astimezone(TIMEZONE).date() <= end_date:
                 worked_seconds += wl.get("timeSpentSeconds", 0)
 
-    # Výpočet odchylky
+    # Calculate the difference between logged and expected time.
     diff_seconds = worked_seconds - norm_seconds
-    if diff_seconds >= 0:
-        odchylka_str = f"+{format_duration(diff_seconds)} (přesčas)"
+    if diff_seconds > 0:
+        balance = f"+{format_duration(diff_seconds)} (overtime)"
+    elif diff_seconds < 0:
+        balance = f"-{format_duration(diff_seconds)} (shortfall)"
     else:
-        odchylka_str = f"-{format_duration(diff_seconds)} (manko)"
+        balance = format_duration(diff_seconds)
 
-    # Prezentace pouze souhrnné bilance
+    # Display only the overall balance summary.
     print("=" * 60)
-    print("MĚSÍČNÍ BILANCE ODPRACOVANÉHO ČASU (KE VČEREJŠÍMU DNI)")
-    print(f"Sledované období:        {start_date.strftime('%d.%m.%Y')} – {end_date.strftime('%d.%m.%Y')}")
-    print(f"Celkový odpracovaný čas: {format_duration(worked_seconds)}")
-    print(f"Fond pracovní doby:      {N} dní × 8 h = {format_duration(norm_seconds)}")
-    print(f"Výsledná odchylka:       {odchylka_str}")
+    print("MONTHLY WORKING TIME BALANCE (THROUGH YESTERDAY)")
+    print(f"Reporting period:       {start_date.isoformat()} – {end_date.isoformat()}")
+    print(f"Total logged time:      {format_duration(worked_seconds)}")
+    print(f"Expected working time:  {N} {'day' if N == 1 else 'days'} × 8 h = {format_duration(norm_seconds)}")
+    print(f"Balance:                {balance}")
     print("=" * 60)
 
 
