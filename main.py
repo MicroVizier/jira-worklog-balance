@@ -6,6 +6,7 @@ from decimal import Decimal
 import json
 import os
 import re
+import sys
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -128,9 +129,14 @@ def fetch_all_worklogs_for_issue(issue_id_or_key: str) -> list:
         items = data.get("worklogs", [])
         worklogs.extend(items)
 
-        if start_at + len(items) >= data.get("total", 0):
-            break
         start_at += len(items)
+        if start_at >= data.get("total", 0):
+            break
+        if not items:
+            raise SystemExit(
+                f"Jira returned an empty worklog page for {issue_id_or_key} at startAt={start_at} "
+                "before reaching the reported total."
+            )
 
     return worklogs
 
@@ -277,6 +283,11 @@ def format_text(report: BalanceReport) -> str:
 
 
 if __name__ == "__main__":
+    if JIRA_DOMAIN.lstrip().lower().startswith("http://"):
+        print(
+            "WARNING: Using HTTP instead of HTTPS. Your email and API token will be transmitted unencrypted.",
+            file=sys.stderr,
+        )
     try:
         report = get_balance_summary()
         print(format_json(report) if OUTPUT_FORMAT == "json" else format_text(report))

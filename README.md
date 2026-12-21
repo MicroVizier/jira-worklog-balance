@@ -18,13 +18,38 @@ the report shows a balance of `+2 h 30 m (overtime)`. A negative balance is labe
 
 ## Quick start
 
-Run the report as a one-shot Docker container (recommended) or directly with Python. Both options require a
-Jira account with an API token. Run the commands from the project directory in the same Bash session.
+You need a Jira account with an API token. Run the commands from the project directory in Bash.
+If you prefer to [run directly with Python](#run-directly-with-python), start with [Configure Jira](#configure-jira).
+
+**HTTPS is recommended** to protect your credentials.
+If you use `http://`, the tool prints a warning to standard error and continues. Your email and API token
+will travel over the network unencrypted.
+
+### Run with Docker (recommended)
+
+Build the image once and rebuild it when the code, dependencies or Dockerfile change.
+Then run [`run.sh`](run.sh) for each report.
+
+```bash
+docker build -t jira-worklog-balance:local .
+./run.sh
+```
+
+In a terminal, `run.sh` prompts for any missing Jira settings and hides the API token as you type.
+For the domain, `example`, `example.atlassian.net` and `https://example.atlassian.net` all resolve to
+`https://example.atlassian.net`. You can also pass [optional settings](#optional-settings) for a single run.
+
+```bash
+OUTPUT_FORMAT=json ./run.sh
+```
+
+The script uses only the local image. Docker removes the read-only container after each run and keeps the image.
 
 ### Configure Jira
 
-Set the full HTTPS URL of your Jira site and your account email. The prompt reads the API token without
-displaying it or putting it in your shell history.
+For non-interactive use of `run.sh`, manual Docker runs or direct Python runs, export all three variables
+in the same shell you use to run the report. Use the full Jira URL because only `run.sh` expands short names.
+The prompt reads the API token without displaying it or putting it in your shell history.
 
 ```bash
 export JIRA_DOMAIN="https://example.atlassian.net"
@@ -34,23 +59,13 @@ printf '\n'
 export JIRA_API_TOKEN
 ```
 
-Choose one of the following options. To change the output format, calendar, time zone or workday length,
-export the [optional settings](#optional-settings) before running the report.
+### Run Docker manually
 
-### Run with Docker (recommended)
-
-Build the image once and rebuild it when the code, dependencies or Dockerfile change.
+After building the image and exporting the Jira settings, you can run the same Docker command as `run.sh`.
+Docker passes the exported variables to the container by name.
 
 ```sh
-docker build -t jira-worklog-balance:local .
-```
-
-Run this command for each report. Docker passes the exported variables to the container by name.
-Unset optional variables keep their application defaults. The container prints the report, exits and
-is removed automatically. The image stays available for the next run.
-
-```sh
-docker run --rm --read-only \
+docker run --pull=never --rm --read-only \
   -e JIRA_DOMAIN -e JIRA_EMAIL -e JIRA_API_TOKEN \
   -e COUNTRY -e SUBDIVISION -e TIMEZONE -e DAILY_WORKING_HOURS -e OUTPUT_FORMAT \
   jira-worklog-balance:local
@@ -74,7 +89,8 @@ Run this command for each report.
 
 ### Clear the token
 
-After using either method, remove the token from your shell.
+If you exported the token, remove it from your shell when you finish. A token entered at the `run.sh` prompt
+only applies to that run.
 
 ```sh
 unset JIRA_API_TOKEN
@@ -82,7 +98,7 @@ unset JIRA_API_TOKEN
 
 ## Optional settings
 
-Both methods read configuration from environment variables. The script does not load `.env` files automatically.
+Export optional settings before running the report. Neither `run.sh` nor `main.py` loads `.env` files automatically.
 
 ### Output format
 
@@ -148,8 +164,8 @@ Optionally, set `TIMEZONE` to an IANA time zone name before running the script, 
 zone stops the script with an error.
 
 The time zone determines the reporting dates and worklog boundaries. The holiday calendar is independent of it.
-Use the same time zone as your Jira account to avoid missing issues near date boundaries when Jira evaluates
-relative dates in the search query.
+To account for time zone differences, the tool searches Jira for issues from two days before the reporting
+period through two days after it. It then counts only worklogs that start within the period in `TIMEZONE`.
 
 ### Daily working hours
 

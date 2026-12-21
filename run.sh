@@ -37,7 +37,7 @@ fi
 : "${JIRA_EMAIL:?Set JIRA_EMAIL or enter it in an interactive terminal.}"
 
 if [[ -z ${JIRA_API_TOKEN:-} && -t 0 ]]; then
-    read -r -s -p 'Jira API token: ' JIRA_API_TOKEN || exit 1
+    read -r -s -p 'Jira API token (input hidden, press Enter to submit): ' JIRA_API_TOKEN || exit 1
     printf '\n' >&2
 fi
 : "${JIRA_API_TOKEN:?Set JIRA_API_TOKEN or enter it in an interactive terminal.}"
