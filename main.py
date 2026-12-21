@@ -31,10 +31,16 @@ except (ZoneInfoNotFoundError, ValueError):
 # 1. WORKING CALENDAR
 # =====================================================================
 COUNTRY = os.environ.get("COUNTRY", "CZ").strip().upper()
-SUBDIVISION = os.environ.get("SUBDIVISION", "").strip().upper() or None
+SUBDIVISION = os.environ.get("SUBDIVISION", "").strip() or None
 
-if COUNTRY not in holidays.list_supported_countries():
+subdivisions = holidays.list_supported_countries().get(COUNTRY)
+if subdivisions is None:
     raise SystemExit(f"Unsupported COUNTRY: {COUNTRY!r}")
+
+if SUBDIVISION:
+    # Preserve the library's spelling for named regions and uppercase unlisted aliases.
+    region_names = {name.casefold(): name for name in subdivisions}
+    SUBDIVISION = region_names.get(SUBDIVISION.casefold(), SUBDIVISION.upper())
 
 try:
     calendar = holidays.country_holidays(COUNTRY, subdiv=SUBDIVISION)
