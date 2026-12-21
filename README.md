@@ -18,22 +18,71 @@ the report shows a balance of `+2 h 30 m (overtime)`. A negative balance is labe
 
 ## Quick start
 
-You need Python 3.11 or later, time zone data for your chosen zone, and a Jira account with an API token.
+Run the report as a one-shot Docker container (recommended) or directly with Python. Both options require a
+Jira account with an API token. Run the commands from the project directory in the same Bash session.
 
-From the project directory on macOS or Linux, create a virtual environment and install the dependencies.
+### Configure Jira
+
+Set the full HTTPS URL of your Jira site and your account email. The prompt reads the API token without
+displaying it or putting it in your shell history.
+
+```bash
+export JIRA_DOMAIN="https://example.atlassian.net"
+export JIRA_EMAIL="you@example.com"
+read -r -s -p "Jira API token: " JIRA_API_TOKEN
+printf '\n'
+export JIRA_API_TOKEN
+```
+
+Choose one of the following options. If you need a different calendar, time zone or workday length,
+export the [optional settings](#optional-settings) before running the report.
+
+### Run with Docker (recommended)
+
+Build the image once and rebuild it when the code, dependencies or Dockerfile change.
+
+```sh
+docker build -t jira-worklog-balance:local .
+```
+
+Run this command for each report. Docker passes the exported variables to the container by name.
+Unset optional variables keep their application defaults. The container prints the report, exits and
+is removed automatically. The image stays available for the next run.
+
+```sh
+docker run --rm --read-only \
+  -e JIRA_DOMAIN -e JIRA_EMAIL -e JIRA_API_TOKEN \
+  -e COUNTRY -e SUBDIVISION -e TIMEZONE -e DAILY_WORKING_HOURS \
+  jira-worklog-balance:local
+```
+
+### Run directly with Python
+
+On macOS or Linux, use Python 3.11 or later with time zone data for your chosen zone.
+Create a virtual environment and install the dependencies once.
 
 ```sh
 python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
+.venv/bin/python -m pip install -r requirements.txt
 ```
 
-Set these three required environment variables in your shell or IDE run configuration.
-The script does not load `.env` files automatically.
+Run this command for each report.
 
-- `JIRA_DOMAIN` — Full Jira site URL, including HTTPS, such as `https://example.atlassian.net`.
-- `JIRA_EMAIL` — Email address associated with your Jira account.
-- `JIRA_API_TOKEN` — API token for that account.
+```sh
+.venv/bin/python main.py
+```
+
+### Clear the token
+
+After using either method, remove the token from your shell.
+
+```sh
+unset JIRA_API_TOKEN
+```
+
+## Optional settings
+
+Both methods read configuration from environment variables. The script does not load `.env` files automatically.
 
 ### Calendar and time zone
 
@@ -67,21 +116,6 @@ For a 7-hour 30-minute day, use `7.5` or `7,5`. Over 10 working days, the expect
 
 ```bash
 export DAILY_WORKING_HOURS=7.5
-```
-
-### Run the report
-
-The following Bash example prompts for the token without displaying it or including it in the command history.
-Replace the example URL and email address with your own.
-
-```bash
-export JIRA_DOMAIN="https://example.atlassian.net"
-export JIRA_EMAIL="you@example.com"
-read -r -s -p "Jira API token: " JIRA_API_TOKEN
-printf '\n'
-export JIRA_API_TOKEN
-python main.py
-unset JIRA_API_TOKEN
 ```
 
 ## Planned features
