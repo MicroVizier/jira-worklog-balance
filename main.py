@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 import os
+import re
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import holidays
@@ -46,6 +48,23 @@ try:
     calendar = holidays.country_holidays(COUNTRY, subdiv=SUBDIVISION)
 except NotImplementedError:
     raise SystemExit(f"Unsupported SUBDIVISION for {COUNTRY}: {SUBDIVISION!r}") from None
+
+
+def parse_daily_working_hours(value: str) -> int:
+    """Convert decimal hours to seconds, requiring an exact number of minutes."""
+    hours = value.strip().replace(",", ".")
+    if re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", hours):
+        numerator, denominator = Decimal(hours).as_integer_ratio()
+        minutes, remainder = divmod(numerator * 60, denominator)
+        if not remainder and 0 < minutes <= 24 * 60:
+            return minutes * 60
+    raise SystemExit(
+        "Invalid DAILY_WORKING_HOURS: use more than 0 and at most 24 hours "
+        "in whole minutes (e.g. 8, 7.5 or 7,5)."
+    )
+
+
+DAILY_WORKING_SECONDS = parse_daily_working_hours(os.environ.get("DAILY_WORKING_HOURS", "8"))
 
 
 def count_working_days(start_date: date, end_date: date) -> int:
@@ -123,9 +142,8 @@ def get_balance_summary():
     start_date, end_date = get_target_period()
     jql = build_worklog_jql(start_date, end_date)
 
-    # Calculate expected working time based on an eight-hour workday.
-    N = count_working_days(start_date, end_date)
-    norm_seconds = N * 28800  # N × 8 h × 3600 s
+    working_days = count_working_days(start_date, end_date)
+    norm_seconds = working_days * DAILY_WORKING_SECONDS
 
     # Enhanced JQL search uses a continuation token instead of an offset.
     issues = []
@@ -180,7 +198,9 @@ def get_balance_summary():
     print("MONTHLY WORKING TIME BALANCE (THROUGH YESTERDAY)")
     print(f"Reporting period:       {start_date.isoformat()} – {end_date.isoformat()}")
     print(f"Total logged time:      {format_duration(worked_seconds)}")
-    print(f"Expected working time:  {N} {'day' if N == 1 else 'days'} × 8 h = {format_duration(norm_seconds)}")
+    day_label = "day" if working_days == 1 else "days"
+    daily_duration = format_duration(DAILY_WORKING_SECONDS).removesuffix(" 00 m")
+    print(f"Expected working time:  {working_days} {day_label} × {daily_duration} = {format_duration(norm_seconds)}")
     print(f"Balance:                {balance}")
     print("=" * 60)
 

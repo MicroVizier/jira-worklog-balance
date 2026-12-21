@@ -9,12 +9,12 @@ hours, and the difference.
 The report covers the current month through yesterday in the configured time zone. On the first day of a
 month, it covers the entire previous month so you can check the final balance.
 
-Each working day in the selected calendar counts as eight expected hours. By default, the tool uses the Czech
-calendar, which excludes weekends and Czech public holidays.
+By default, the tool expects eight hours per working day and uses the Czech calendar,
+which excludes weekends and Czech public holidays.
 The tool counts your own worklogs by start time, including work logged on weekends and holidays.
 
-For example, if the period contains 10 working days and you logged 82 hours and 30 minutes, the expected
-total is 80 hours. The report shows a balance of `+2 h 30 m (overtime)`. A negative balance is labeled `shortfall`.
+At eight hours per day, 10 working days add up to 80 expected hours. If you logged 82 hours and 30 minutes,
+the report shows a balance of `+2 h 30 m (overtime)`. A negative balance is labeled `shortfall`.
 
 ## Quick start
 
@@ -57,6 +57,18 @@ The time zone determines the reporting dates and worklog boundaries. The holiday
 Use the same time zone as your Jira account to avoid missing issues near date boundaries when Jira evaluates
 relative dates in the search query.
 
+### Daily working hours
+
+Set `DAILY_WORKING_HOURS` to the number of hours you expect to work each working day. It defaults to `8` when unset.
+Use decimal hours with a dot or comma. The value must be greater than zero, at most 24, and equal to a whole
+number of minutes. Empty or invalid values stop the script.
+
+For a 7-hour 30-minute day, use `7.5` or `7,5`. Over 10 working days, the expected total is 75 hours.
+
+```bash
+export DAILY_WORKING_HOURS=7.5
+```
+
 ### Run the report
 
 The following Bash example prompts for the token without displaying it or including it in the command history.
@@ -74,7 +86,6 @@ unset JIRA_API_TOKEN
 
 ## Planned features
 
-- Configurable daily working hours
 - A choice of English or Czech output
 
 ## Suggested GitHub topics
