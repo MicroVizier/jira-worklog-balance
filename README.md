@@ -91,3 +91,7 @@ unset JIRA_API_TOKEN
 ## Suggested GitHub topics
 
 `jira`, `python`, `worklog`, `time-tracking`, `cli`, `working-hours`, `public-holidays`
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).
