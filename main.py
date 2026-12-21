@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+import json
 import os
 import re
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -66,6 +68,9 @@ def parse_daily_working_hours(value: str) -> int:
 
 
 DAILY_WORKING_SECONDS = parse_daily_working_hours(os.environ.get("DAILY_WORKING_HOURS", "8"))
+OUTPUT_FORMAT = os.environ.get("OUTPUT_FORMAT", "text").strip().lower()
+if OUTPUT_FORMAT not in ("text", "json"):
+    raise SystemExit("Invalid OUTPUT_FORMAT: use text or json.")
 
 
 def count_working_days(start_date: date, end_date: date) -> int:
@@ -140,13 +145,35 @@ def format_duration(seconds: int) -> str:
 # =====================================================================
 # 3. BALANCE CALCULATION AND SUMMARY
 # =====================================================================
-def get_balance_summary():
+@dataclass(frozen=True)
+class BalanceReport:
+    """Monthly totals shared by the text and JSON renderers."""
+
+    start_date: date
+    end_date: date
+    working_days: int
+    logged_seconds: int
+    daily_working_seconds: int
+    timezone: str
+    country: str
+    subdivision: str | None
+
+    @property
+    def expected_seconds(self) -> int:
+        return self.working_days * self.daily_working_seconds
+
+    @property
+    def balance_seconds(self) -> int:
+        return self.logged_seconds - self.expected_seconds
+
+
+def get_balance_summary() -> BalanceReport:
+    """Calculate the current user's balance for the reporting period."""
     my_account_id = get_current_user_account_id()
     start_date, end_date = get_target_period()
     jql = build_worklog_jql(start_date, end_date)
 
     working_days = count_working_days(start_date, end_date)
-    norm_seconds = working_days * DAILY_WORKING_SECONDS
 
     # Enhanced JQL search uses a continuation token instead of an offset.
     issues = []
@@ -187,8 +214,37 @@ def get_balance_summary():
             if start_date <= started.astimezone(TIMEZONE).date() <= end_date:
                 worked_seconds += wl.get("timeSpentSeconds", 0)
 
-    # Calculate the difference between logged and expected time.
-    diff_seconds = worked_seconds - norm_seconds
+    return BalanceReport(
+        start_date=start_date,
+        end_date=end_date,
+        working_days=working_days,
+        logged_seconds=worked_seconds,
+        daily_working_seconds=DAILY_WORKING_SECONDS,
+        timezone=TIMEZONE_NAME,
+        country=COUNTRY,
+        subdivision=SUBDIVISION,
+    )
+
+
+def format_json(report: BalanceReport) -> str:
+    """Serialize schema version 1 without rounding durations to minutes."""
+    return json.dumps({
+        "schemaVersion": 1,
+        "period": {"start": report.start_date.isoformat(), "end": report.end_date.isoformat()},
+        "timezone": report.timezone,
+        "country": report.country,
+        "subdivision": report.subdivision,
+        "workingDays": report.working_days,
+        "dailyWorkingSeconds": report.daily_working_seconds,
+        "expectedSeconds": report.expected_seconds,
+        "loggedSeconds": report.logged_seconds,
+        "balanceSeconds": report.balance_seconds,
+    })
+
+
+def format_text(report: BalanceReport) -> str:
+    """Render the English summary for terminal output."""
+    diff_seconds = report.balance_seconds
     if diff_seconds > 0:
         balance = f"+{format_duration(diff_seconds)} (overtime)"
     elif diff_seconds < 0:
@@ -196,21 +252,24 @@ def get_balance_summary():
     else:
         balance = format_duration(diff_seconds)
 
-    # Display only the overall balance summary.
-    print("=" * 60)
-    print("MONTHLY WORKING TIME BALANCE (THROUGH YESTERDAY)")
-    print(f"Reporting period:       {start_date.isoformat()} – {end_date.isoformat()}")
-    print(f"Total logged time:      {format_duration(worked_seconds)}")
-    day_label = "day" if working_days == 1 else "days"
-    daily_duration = format_duration(DAILY_WORKING_SECONDS).removesuffix(" 00 m")
-    print(f"Expected working time:  {working_days} {day_label} × {daily_duration} = {format_duration(norm_seconds)}")
-    print(f"Balance:                {balance}")
-    print("=" * 60)
+    day_label = "day" if report.working_days == 1 else "days"
+    daily_duration = format_duration(report.daily_working_seconds).removesuffix(" 00 m")
+    expected = format_duration(report.expected_seconds)
+    return "\n".join([
+        "=" * 60,
+        "MONTHLY WORKING TIME BALANCE (THROUGH YESTERDAY)",
+        f"Reporting period:       {report.start_date.isoformat()} – {report.end_date.isoformat()}",
+        f"Total logged time:      {format_duration(report.logged_seconds)}",
+        f"Expected working time:  {report.working_days} {day_label} × {daily_duration} = {expected}",
+        f"Balance:                {balance}",
+        "=" * 60,
+    ])
 
 
 if __name__ == "__main__":
     try:
-        get_balance_summary()
+        report = get_balance_summary()
+        print(format_json(report) if OUTPUT_FORMAT == "json" else format_text(report))
     except requests.exceptions.Timeout:
         raise SystemExit("Jira request timed out. Check your connection and try again.") from None
     except requests.exceptions.ConnectionError:

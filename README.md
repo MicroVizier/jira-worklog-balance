@@ -1,8 +1,8 @@
 # Jira Worklog Balance
 
 `jira-worklog-balance` is a Python command-line tool that compares the hours you log in Jira with your expected
-working hours for the month. It prints a summary in English showing the reporting period, logged time, expected
-hours, and the difference.
+working hours for the month. It reports the period, logged time, expected hours and balance as English text
+or [JSON](#output-format).
 
 ## How the balance works
 
@@ -34,7 +34,7 @@ printf '\n'
 export JIRA_API_TOKEN
 ```
 
-Choose one of the following options. If you need a different calendar, time zone or workday length,
+Choose one of the following options. To change the output format, calendar, time zone or workday length,
 export the [optional settings](#optional-settings) before running the report.
 
 ### Run with Docker (recommended)
@@ -52,7 +52,7 @@ is removed automatically. The image stays available for the next run.
 ```sh
 docker run --rm --read-only \
   -e JIRA_DOMAIN -e JIRA_EMAIL -e JIRA_API_TOKEN \
-  -e COUNTRY -e SUBDIVISION -e TIMEZONE -e DAILY_WORKING_HOURS \
+  -e COUNTRY -e SUBDIVISION -e TIMEZONE -e DAILY_WORKING_HOURS -e OUTPUT_FORMAT \
   jira-worklog-balance:local
 ```
 
@@ -83,6 +83,37 @@ unset JIRA_API_TOKEN
 ## Optional settings
 
 Both methods read configuration from environment variables. The script does not load `.env` files automatically.
+
+### Output format
+
+The default `OUTPUT_FORMAT=text` prints an English summary. For JSON, set the following variable
+before running the report with Docker or Python.
+
+```sh
+export OUTPUT_FORMAT=json
+```
+
+In JSON mode, a successful run writes one JSON object to standard output. Errors go to standard error
+and return a nonzero exit code. An empty or unsupported format stops the script before it contacts Jira.
+Use `unset OUTPUT_FORMAT` to restore the default.
+
+Schema version 1 uses inclusive local dates and integer seconds. `balanceSeconds` is logged time minus
+expected time, so a negative value means a shortfall. `subdivision` is `null` for a national calendar.
+
+```json
+{
+  "schemaVersion": 1,
+  "period": {"start": "2026-12-01", "end": "2026-12-20"},
+  "timezone": "Europe/Prague",
+  "country": "CZ",
+  "subdivision": null,
+  "workingDays": 14,
+  "dailyWorkingSeconds": 28800,
+  "expectedSeconds": 403200,
+  "loggedSeconds": 383400,
+  "balanceSeconds": -19800
+}
+```
 
 ### Calendar and time zone
 
