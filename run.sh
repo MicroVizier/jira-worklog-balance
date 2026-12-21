@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+
+# Run the Jira worklog balance report using the local Docker image.
+#
+# Usage:
+#   ./run.sh
+#   JIRA_DOMAIN=example ./run.sh
+#   OUTPUT_FORMAT=json ./run.sh
+#
+# In a terminal, the script prompts for missing Jira settings and hides
+# the API token as you type. For non-interactive use, set JIRA_DOMAIN,
+# JIRA_EMAIL and JIRA_API_TOKEN in the environment before running the script.
+#
+# Supported JIRA_DOMAIN formats:
+#   example
+#   example.atlassian.net
+#   https://example.atlassian.net
+#
+# See README.md for build instructions and optional configuration.
+
+set -euo pipefail
+
+if [[ -z ${JIRA_DOMAIN:-} && -t 0 ]]; then
+    read -r -p 'Jira domain (e.g. example or https://example.atlassian.net): ' JIRA_DOMAIN || exit 1
+fi
+: "${JIRA_DOMAIN:?Set JIRA_DOMAIN or enter it in an interactive terminal.}"
+
+if [[ $JIRA_DOMAIN =~ ^[a-zA-Z0-9-]+$ ]]; then
+    JIRA_DOMAIN="https://${JIRA_DOMAIN}.atlassian.net"
+elif [[ $JIRA_DOMAIN != *://* ]]; then
+    JIRA_DOMAIN="https://${JIRA_DOMAIN}"
+fi
+
+if [[ -z ${JIRA_EMAIL:-} && -t 0 ]]; then
+    read -r -p 'Jira email: ' JIRA_EMAIL || exit 1
+fi
+: "${JIRA_EMAIL:?Set JIRA_EMAIL or enter it in an interactive terminal.}"
+
+if [[ -z ${JIRA_API_TOKEN:-} && -t 0 ]]; then
+    read -r -s -p 'Jira API token: ' JIRA_API_TOKEN || exit 1
+    printf '\n' >&2
+fi
+: "${JIRA_API_TOKEN:?Set JIRA_API_TOKEN or enter it in an interactive terminal.}"
+export JIRA_DOMAIN JIRA_EMAIL JIRA_API_TOKEN
+
+# Only use the local image built from this project.
+exec docker run --pull=never --rm --read-only \
+    -e JIRA_DOMAIN -e JIRA_EMAIL -e JIRA_API_TOKEN \
+    -e COUNTRY -e SUBDIVISION -e TIMEZONE -e DAILY_WORKING_HOURS -e OUTPUT_FORMAT \
+    jira-worklog-balance:local

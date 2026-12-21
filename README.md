@@ -97,21 +97,35 @@ In JSON mode, a successful run writes one JSON object to standard output. Errors
 and return a nonzero exit code. An empty or unsupported format stops the script before it contacts Jira.
 Use `unset OUTPUT_FORMAT` to restore the default.
 
-Schema version 1 uses inclusive local dates and integer seconds. `balanceSeconds` is logged time minus
-expected time, so a negative value means a shortfall. `subdivision` is `null` for a national calendar.
+Each report gets a new UUID v4 (`id`) and a UTC creation time (`generatedAt`). The fixed `source` value
+identifies the application without exposing your Jira site or account.
+
+The `period` dates are inclusive and use `calendar.timezone`. All durations are integer seconds.
+`calendar.subdivision` is `null` for a national calendar. A negative `summary.balanceSeconds` means a shortfall.
+
+If you use the earlier flat JSON, update your field paths even though `schemaVersion` remains `1`.
+Calendar settings moved under `calendar` and calculated totals under `summary`.
+For example, use `jq '.summary.balanceSeconds'` instead of `jq '.balanceSeconds'`.
 
 ```json
 {
   "schemaVersion": 1,
+  "id": "86eb3298-2b44-4c36-b170-2d514963dbfb",
+  "source": "urn:jira-worklog-balance",
+  "generatedAt": "2026-12-21T07:30:00Z",
   "period": {"start": "2026-12-01", "end": "2026-12-20"},
-  "timezone": "Europe/Prague",
-  "country": "CZ",
-  "subdivision": null,
-  "workingDays": 14,
-  "dailyWorkingSeconds": 28800,
-  "expectedSeconds": 403200,
-  "loggedSeconds": 383400,
-  "balanceSeconds": -19800
+  "calendar": {
+    "timezone": "Europe/Prague",
+    "country": "CZ",
+    "subdivision": null,
+    "dailyWorkingSeconds": 28800
+  },
+  "summary": {
+    "workingDays": 14,
+    "expectedSeconds": 403200,
+    "loggedSeconds": 383400,
+    "balanceSeconds": -19800
+  }
 }
 ```
 

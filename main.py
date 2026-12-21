@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 
-from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 import json
 import os
 import re
+from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import holidays
@@ -157,6 +158,8 @@ class BalanceReport:
     timezone: str
     country: str
     subdivision: str | None
+    id: UUID = field(default_factory=uuid4)
+    generated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
     @property
     def expected_seconds(self) -> int:
@@ -230,15 +233,22 @@ def format_json(report: BalanceReport) -> str:
     """Serialize schema version 1 without rounding durations to minutes."""
     return json.dumps({
         "schemaVersion": 1,
+        "id": str(report.id),
+        "source": "urn:jira-worklog-balance",
+        "generatedAt": report.generated_at.isoformat(timespec="seconds").replace("+00:00", "Z"),
         "period": {"start": report.start_date.isoformat(), "end": report.end_date.isoformat()},
-        "timezone": report.timezone,
-        "country": report.country,
-        "subdivision": report.subdivision,
-        "workingDays": report.working_days,
-        "dailyWorkingSeconds": report.daily_working_seconds,
-        "expectedSeconds": report.expected_seconds,
-        "loggedSeconds": report.logged_seconds,
-        "balanceSeconds": report.balance_seconds,
+        "calendar": {
+            "timezone": report.timezone,
+            "country": report.country,
+            "subdivision": report.subdivision,
+            "dailyWorkingSeconds": report.daily_working_seconds,
+        },
+        "summary": {
+            "workingDays": report.working_days,
+            "expectedSeconds": report.expected_seconds,
+            "loggedSeconds": report.logged_seconds,
+            "balanceSeconds": report.balance_seconds,
+        },
     })
 
 
