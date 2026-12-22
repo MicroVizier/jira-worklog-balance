@@ -43,6 +43,10 @@ fi
 : "${JIRA_API_TOKEN:?Set JIRA_API_TOKEN or enter it in an interactive terminal.}"
 export JIRA_DOMAIN JIRA_EMAIL JIRA_API_TOKEN
 
+if [[ -t 2 && ${OUTPUT_FORMAT:-text} == text ]]; then
+    printf 'Loading Jira worklogs...\n' >&2
+fi
+
 # Only use the local image built from this project.
 exec docker run --pull=never --rm --read-only \
     -e JIRA_DOMAIN -e JIRA_EMAIL -e JIRA_API_TOKEN \

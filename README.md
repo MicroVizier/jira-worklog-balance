@@ -1,8 +1,33 @@
 # Jira Worklog Balance
 
-`jira-worklog-balance` is a Python command-line tool that compares the hours you log in Jira with your expected
-working hours for the month. It reports the period, logged time, expected hours and balance as English text
-or [JSON](#output-format).
+![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)
+![Docker ready](https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&logoColor=white)
+[![MIT License](https://img.shields.io/badge/License-MIT-green)](LICENSE)
+![Windows, macOS, Linux](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
+
+See how far ahead or behind you are this month, straight from your Jira worklogs.
+
+```console
+$ ./run.sh
+============================================================
+MONTHLY WORKING TIME BALANCE (THROUGH YESTERDAY)
+Reporting period:       2026-12-01 – 2026-12-14
+Total logged time:      82 h 30 m
+Expected working time:  10 days × 8 h = 80 h 00 m
+Balance:                +2 h 30 m (overtime)
+============================================================
+```
+
+[Quick start](#quick-start) · [Run with Python](#run-directly-with-python) · [JSON output](#output-format)
+
+## Features
+
+- ⏱️ **Monthly balance** — See your overtime or shortfall at a glance.
+- 📅 **Public holidays** — Exclude national and regional holidays from your expected hours.
+- 🌍 **Time zones** — Count each worklog on the date it started in your chosen time zone.
+- ⚙️ **Flexible daily hours** — Set your daily target to fit your schedule, even a 7.5-hour day.
+- 🐳 **Docker support** — Run the report without installing Python locally.
+- 🤖 **JSON output** — Use the report in scripts and automated workflows.
 
 ## How the balance works
 
@@ -13,13 +38,13 @@ By default, the tool expects eight hours per working day and uses the Czech cale
 which excludes weekends and Czech public holidays.
 The tool counts your own worklogs by start time, including work logged on weekends and holidays.
 
-At eight hours per day, 10 working days add up to 80 expected hours. If you logged 82 hours and 30 minutes,
-the report shows a balance of `+2 h 30 m (overtime)`. A negative balance is labeled `shortfall`.
+A positive balance means overtime. A negative balance shows how much time you're short (`shortfall`).
 
 ## Quick start
 
-You need a Jira account with an API token. Run the commands from the project directory in Bash.
-If you prefer to [run directly with Python](#run-directly-with-python), start with [Configure Jira](#configure-jira).
+You need a Jira account with an API token. Run the commands from the project directory.
+Use Bash for the Docker examples or [run directly with Python](#run-directly-with-python)
+on [Windows](#windows-powershell) or [macOS and Linux](#macos-and-linux).
 
 **HTTPS is recommended** to protect your credentials.
 If you use `http://`, the tool prints a warning to standard error and continues. Your email and API token
@@ -47,7 +72,7 @@ The script uses only the local image. Docker removes the read-only container aft
 
 ### Configure Jira
 
-For non-interactive use of `run.sh`, manual Docker runs or direct Python runs, export all three variables
+For non-interactive use of `run.sh`, manual Docker runs or direct Python runs in Bash, export all three variables
 in the same shell you use to run the report. Use the full Jira URL because only `run.sh` expands short names.
 The prompt reads the API token without displaying it or putting it in your shell history.
 
@@ -73,7 +98,41 @@ docker run --pull=never --rm --read-only \
 
 ### Run directly with Python
 
-On macOS or Linux, use Python 3.11 or later with time zone data for your chosen zone.
+#### Windows (PowerShell)
+
+Open PowerShell in the project directory. Check that `py -3` selects Python 3.11 or later.
+Create the virtual environment once and install the dependencies, including `tzdata` for time zone support.
+
+```powershell
+py -3 --version
+py -3 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt tzdata
+```
+
+Replace the example URL and email with your Jira details. Set them once per PowerShell session.
+
+```powershell
+$env:JIRA_DOMAIN = "https://example.atlassian.net"
+$env:JIRA_EMAIL = "you@example.com"
+```
+
+Run this block for each report. The prompt hides your API token. The `finally` block removes it from the
+PowerShell environment even if the report fails.
+
+```powershell
+$token = Read-Host "Jira API token" -AsSecureString
+try {
+    $env:JIRA_API_TOKEN = [System.Net.NetworkCredential]::new("", $token).Password
+    .\.venv\Scripts\python.exe main.py
+} finally {
+    Remove-Item Env:JIRA_API_TOKEN -ErrorAction SilentlyContinue
+    $token.Dispose()
+}
+```
+
+#### macOS and Linux
+
+Use Python 3.11 or later with time zone data for your chosen zone. First, [configure Jira](#configure-jira) in Bash.
 Create a virtual environment and install the dependencies once.
 
 ```sh
@@ -89,7 +148,7 @@ Run this command for each report.
 
 ### Clear the token
 
-If you exported the token, remove it from your shell when you finish. A token entered at the `run.sh` prompt
+If you exported the token in Bash, remove it when you finish. A token entered at the `run.sh` prompt
 only applies to that run.
 
 ```sh

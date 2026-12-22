@@ -242,7 +242,14 @@ def format_json(report: BalanceReport) -> str:
         "id": str(report.id),
         "source": "urn:jira-worklog-balance",
         "generatedAt": report.generated_at.isoformat(timespec="seconds").replace("+00:00", "Z"),
-        "period": {"start": report.start_date.isoformat(), "end": report.end_date.isoformat()},
+        "period": {
+            "start": report.start_date.isoformat(),
+            "end": report.end_date.isoformat(),
+            "isFullMonth": (
+                report.start_date == report.end_date.replace(day=1)
+                and (report.end_date + timedelta(days=1)).day == 1
+            ),
+        },
         "calendar": {
             "timezone": report.timezone,
             "country": report.country,
