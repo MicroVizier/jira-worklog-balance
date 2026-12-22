@@ -29,6 +29,18 @@ Usage: ./run.sh [--rebuild | --help]
 Run the report using the local Docker image. Build it first if missing.
   --rebuild  Rebuild with Docker's cache before running the report.
   --help     Show this help and exit.
+
+Report exit codes:
+  0  Success
+  1  Unexpected error
+  2  Invalid arguments or configuration
+  3  Jira authentication failed (HTTP 401)
+  4  Jira permission denied (HTTP 403)
+  5  Connection failure or timeout
+  6  Other Jira API or response error
+  7  Jira rate limit exceeded (HTTP 429)
+
+Docker failures retain Docker's own exit status.
 EOF
 }
 
@@ -46,6 +58,33 @@ if (( $# == 1 )); then
     esac
 fi
 
+missing_setting() {
+    printf 'Set %s or enter it in an interactive terminal.\n' "$1" >&2
+    exit 2
+}
+
+if [[ -z ${JIRA_DOMAIN:-} && -t 0 ]]; then
+    read -r -p 'Jira domain (e.g. example or https://example.atlassian.net): ' JIRA_DOMAIN || missing_setting JIRA_DOMAIN
+fi
+[[ ${JIRA_DOMAIN:-} =~ [^[:space:]] ]] || missing_setting JIRA_DOMAIN
+
+if [[ $JIRA_DOMAIN =~ ^[a-zA-Z0-9-]+$ ]]; then
+    JIRA_DOMAIN="https://${JIRA_DOMAIN}.atlassian.net"
+elif [[ $JIRA_DOMAIN != *://* ]]; then
+    JIRA_DOMAIN="https://${JIRA_DOMAIN}"
+fi
+
+if [[ -z ${JIRA_EMAIL:-} && -t 0 ]]; then
+    read -r -p 'Jira email: ' JIRA_EMAIL || missing_setting JIRA_EMAIL
+fi
+[[ ${JIRA_EMAIL:-} =~ [^[:space:]] ]] || missing_setting JIRA_EMAIL
+
+if [[ -z ${JIRA_API_TOKEN:-} && -t 0 ]]; then
+    read -r -s -p 'Jira API token (input hidden, press Enter to submit): ' JIRA_API_TOKEN || missing_setting JIRA_API_TOKEN
+    printf '\n' >&2
+fi
+[[ ${JIRA_API_TOKEN:-} =~ [^[:space:]] ]] || missing_setting JIRA_API_TOKEN
+
 image="jira-worklog-balance:local"
 image_id=""
 
@@ -59,27 +98,6 @@ if [[ -z $image_id ]]; then
     docker build --load -t "$image" "$project_dir" >&2
 fi
 
-if [[ -z ${JIRA_DOMAIN:-} && -t 0 ]]; then
-    read -r -p 'Jira domain (e.g. example or https://example.atlassian.net): ' JIRA_DOMAIN || exit 1
-fi
-: "${JIRA_DOMAIN:?Set JIRA_DOMAIN or enter it in an interactive terminal.}"
-
-if [[ $JIRA_DOMAIN =~ ^[a-zA-Z0-9-]+$ ]]; then
-    JIRA_DOMAIN="https://${JIRA_DOMAIN}.atlassian.net"
-elif [[ $JIRA_DOMAIN != *://* ]]; then
-    JIRA_DOMAIN="https://${JIRA_DOMAIN}"
-fi
-
-if [[ -z ${JIRA_EMAIL:-} && -t 0 ]]; then
-    read -r -p 'Jira email: ' JIRA_EMAIL || exit 1
-fi
-: "${JIRA_EMAIL:?Set JIRA_EMAIL or enter it in an interactive terminal.}"
-
-if [[ -z ${JIRA_API_TOKEN:-} && -t 0 ]]; then
-    read -r -s -p 'Jira API token (input hidden, press Enter to submit): ' JIRA_API_TOKEN || exit 1
-    printf '\n' >&2
-fi
-: "${JIRA_API_TOKEN:?Set JIRA_API_TOKEN or enter it in an interactive terminal.}"
 export JIRA_DOMAIN JIRA_EMAIL JIRA_API_TOKEN
 
 if [[ -t 2 && ${OUTPUT_FORMAT:-text} == text ]]; then
@@ -103,7 +121,9 @@ docker_args=(
 
 # Keep redirected output unchanged and make terminal formatting optional.
 if [[ -t 1 && ${OUTPUT_FORMAT:-} =~ ^[[:space:]]*[Jj][Ss][Oo][Nn][[:space:]]*$ ]] && command -v jq >/dev/null; then
-    docker "${docker_args[@]}" | jq .
+    # Format only successful reports so jq cannot mask a Docker or application failure.
+    report="$(docker "${docker_args[@]}")"
+    jq . <<< "$report" || exit 1
 else
     exec docker "${docker_args[@]}"
 fi

@@ -10,13 +10,20 @@ See how far ahead or behind you are this month, straight from your Jira worklogs
 
 ```console
 $ ./run.sh
-============================================================
-MONTHLY WORKING TIME BALANCE (THROUGH YESTERDAY)
-Reporting period:       2026-12-01 – 2026-12-14
-Total logged time:      82 h 30 m
-Expected working time:  10 days × 8 h = 80 h 00 m
-Balance:                +2 h 30 m (overtime)
-============================================================
+Loading Jira worklogs...
+  ⏱  Jira Worklog Balance
+  December 2026 · Through yesterday
+  ──────────────────────────────────────────────────────
+  Period        2026-12-01 – 2026-12-14
+  Working days  10 × 8 h
+
+  Expected      80 h 00 m
+  Logged        82 h 30 m
+
+  ████████████████████████████████████████  103.1 %
+
+  ▲  +2 h 30 m  Overtime
+  ──────────────────────────────────────────────────────
 ```
 
 [Quick start](#quick-start) · [Run with Python](#run-directly-with-python) · [JSON output](#output-format)
@@ -294,10 +301,6 @@ For a 7-hour 30-minute day, use `7.5` or `7,5`. Over 10 working days, the expect
 ```bash
 export DAILY_WORKING_HOURS=7.5
 ```
-
-## Suggested GitHub topics
-
-`jira`, `python`, `worklog`, `time-tracking`, `cli`, `working-hours`, `public-holidays`
 
 ## License
 

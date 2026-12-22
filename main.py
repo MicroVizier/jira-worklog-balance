@@ -3,10 +3,12 @@
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from enum import IntEnum
 import json
 import os
 import re
 import sys
+from typing import NoReturn
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -14,10 +16,30 @@ import holidays
 import requests
 from requests.auth import HTTPBasicAuth
 
+
+class ExitCode(IntEnum):
+    """Process statuses shared with run.sh and its callers."""
+
+    SUCCESS = 0
+    UNEXPECTED = 1
+    CONFIG = 2
+    AUTHENTICATION = 3
+    PERMISSION = 4
+    CONNECTION = 5
+    JIRA_API = 6
+    RATE_LIMIT = 7
+
+
+def fail(code: ExitCode, message: str) -> NoReturn:
+    """Keep diagnostics off stdout so callers can parse successful reports."""
+    print(message, file=sys.stderr)
+    raise SystemExit(code)
+
+
 # --- Jira connection settings ---
 for name in ("JIRA_DOMAIN", "JIRA_EMAIL", "JIRA_API_TOKEN"):
     if not os.environ.get(name, "").strip():
-        raise SystemExit(f"Missing or empty required environment variable: {name}")
+        fail(ExitCode.CONFIG, f"Missing or empty required environment variable: {name}")
 
 JIRA_DOMAIN = os.environ["JIRA_DOMAIN"].rstrip("/")
 JIRA_EMAIL = os.environ["JIRA_EMAIL"]
@@ -31,7 +53,7 @@ TIMEZONE_NAME = os.environ.get("TIMEZONE", "Europe/Prague")
 try:
     TIMEZONE = ZoneInfo(TIMEZONE_NAME)
 except (ZoneInfoNotFoundError, ValueError):
-    raise SystemExit(f"Invalid or unavailable time zone: {TIMEZONE_NAME!r}") from None
+    fail(ExitCode.CONFIG, f"Invalid or unavailable time zone: {TIMEZONE_NAME!r}")
 
 
 # =====================================================================
@@ -42,7 +64,7 @@ SUBDIVISION = os.environ.get("SUBDIVISION", "").strip() or None
 
 subdivisions = holidays.list_supported_countries().get(COUNTRY)
 if subdivisions is None:
-    raise SystemExit(f"Unsupported COUNTRY: {COUNTRY!r}")
+    fail(ExitCode.CONFIG, f"Unsupported COUNTRY: {COUNTRY!r}")
 
 if SUBDIVISION:
     # Preserve the library's spelling for named regions and uppercase unlisted aliases.
@@ -52,7 +74,7 @@ if SUBDIVISION:
 try:
     calendar = holidays.country_holidays(COUNTRY, subdiv=SUBDIVISION)
 except NotImplementedError:
-    raise SystemExit(f"Unsupported SUBDIVISION for {COUNTRY}: {SUBDIVISION!r}") from None
+    fail(ExitCode.CONFIG, f"Unsupported SUBDIVISION for {COUNTRY}: {SUBDIVISION!r}")
 
 
 def parse_daily_working_hours(value: str) -> int:
@@ -63,7 +85,8 @@ def parse_daily_working_hours(value: str) -> int:
         minutes, remainder = divmod(numerator * 60, denominator)
         if not remainder and 0 < minutes <= 24 * 60:
             return minutes * 60
-    raise SystemExit(
+    fail(
+        ExitCode.CONFIG,
         "Invalid DAILY_WORKING_HOURS: use more than 0 and at most 24 hours "
         "in whole minutes (e.g. 8, 7.5 or 7,5)."
     )
@@ -72,7 +95,7 @@ def parse_daily_working_hours(value: str) -> int:
 DAILY_WORKING_SECONDS = parse_daily_working_hours(os.environ.get("DAILY_WORKING_HOURS", "8"))
 OUTPUT_FORMAT = os.environ.get("OUTPUT_FORMAT", "text").strip().lower()
 if OUTPUT_FORMAT not in ("text", "json"):
-    raise SystemExit("Invalid OUTPUT_FORMAT: use text or json.")
+    fail(ExitCode.CONFIG, "Invalid OUTPUT_FORMAT: use text or json.")
 
 
 def count_working_days(start_date: date, end_date: date) -> int:
@@ -93,13 +116,29 @@ class JiraUser:
     display_name: str | None
 
 
+def jira_json(response: requests.Response) -> dict:
+    """Classify HTTP failures before decoding a potentially non-JSON error body."""
+    status = response.status_code
+    if status == 401:
+        fail(ExitCode.AUTHENTICATION, "Jira authentication failed (HTTP 401). Check your email and API token.")
+    if status == 403:
+        fail(ExitCode.PERMISSION, "Jira denied access (HTTP 403). Check your permissions.")
+    if status == 429:
+        fail(ExitCode.RATE_LIMIT, "Jira rate limit exceeded (HTTP 429). Try again later.")
+    if not 200 <= status < 300:
+        fail(ExitCode.JIRA_API, f"Jira API request failed (HTTP {status}).")
+    data = response.json()
+    if not isinstance(data, dict):
+        fail(ExitCode.JIRA_API, "Expected a JSON object from Jira.")
+    return data
+
+
 def get_current_user() -> JiraUser:
     """Fetch the authenticated user's account ID and optional display name."""
     resp = requests.get(
         f"{JIRA_DOMAIN}/rest/api/3/myself", auth=auth, headers=headers, timeout=HTTP_TIMEOUT
     )
-    resp.raise_for_status()
-    data = resp.json()
+    data = jira_json(resp)
     return JiraUser(account_id=data["accountId"], display_name=data.get("displayName"))
 
 
@@ -132,8 +171,7 @@ def fetch_all_worklogs_for_issue(issue_id_or_key: str) -> list:
         url = f"{JIRA_DOMAIN}/rest/api/3/issue/{issue_id_or_key}/worklog"
         params = {"startAt": start_at, "maxResults": max_results}
         resp = requests.get(url, auth=auth, headers=headers, params=params, timeout=HTTP_TIMEOUT)
-        resp.raise_for_status()
-        data = resp.json()
+        data = jira_json(resp)
 
         items = data.get("worklogs", [])
         worklogs.extend(items)
@@ -142,7 +180,8 @@ def fetch_all_worklogs_for_issue(issue_id_or_key: str) -> list:
         if start_at >= data.get("total", 0):
             break
         if not items:
-            raise SystemExit(
+            fail(
+                ExitCode.JIRA_API,
                 f"Jira returned an empty worklog page for {issue_id_or_key} at startAt={start_at} "
                 "before reaching the reported total."
             )
@@ -201,8 +240,7 @@ def get_balance_summary() -> BalanceReport:
 
     while True:
         resp = requests.post(search_url, auth=auth, headers=headers, json=payload, timeout=HTTP_TIMEOUT)
-        resp.raise_for_status()
-        data = resp.json()
+        data = jira_json(resp)
         issues.extend(data["issues"])
 
         next_token = data.get("nextPageToken")
@@ -326,7 +364,8 @@ def format_text(report: BalanceReport, *, color: bool = False) -> str:
     ])
 
 
-if __name__ == "__main__":
+def main() -> ExitCode:
+    """Run one report and translate Jira client failures into CLI statuses."""
     if JIRA_DOMAIN.lstrip().lower().startswith("http://"):
         print(
             "WARNING: Using HTTP instead of HTTPS. Your email and API token will be transmitted unencrypted.",
@@ -334,12 +373,27 @@ if __name__ == "__main__":
         )
     try:
         report = get_balance_summary()
-        if OUTPUT_FORMAT == "json":
-            print(format_json(report))
-        else:
-            terminal = sys.stdout.isatty() or os.getenv("JIRA_REPORT_TTY") == "1"
-            print(format_text(report, color=terminal and not os.getenv("NO_COLOR")))
+    except (requests.exceptions.InvalidURL, requests.exceptions.MissingSchema, requests.exceptions.InvalidSchema):
+        fail(ExitCode.CONFIG, "Invalid JIRA_DOMAIN. Provide a full Jira URL.")
     except requests.exceptions.Timeout:
-        raise SystemExit("Jira request timed out. Check your connection and try again.") from None
+        fail(ExitCode.CONNECTION, "Jira request timed out. Check your connection and try again.")
     except requests.exceptions.ConnectionError:
-        raise SystemExit("Jira connection failed. Check JIRA_DOMAIN and your network.") from None
+        fail(ExitCode.CONNECTION, "Jira connection failed. Check JIRA_DOMAIN and your network.")
+    except requests.exceptions.RequestException:
+        fail(ExitCode.JIRA_API, "Jira API request failed or returned invalid JSON.")
+    except (KeyError, ValueError, TypeError, AttributeError):
+        fail(ExitCode.JIRA_API, "Jira returned invalid or incomplete report data.")
+
+    if OUTPUT_FORMAT == "json":
+        print(format_json(report))
+    else:
+        terminal = sys.stdout.isatty() or os.getenv("JIRA_REPORT_TTY") == "1"
+        print(format_text(report, color=terminal and not os.getenv("NO_COLOR")))
+    return ExitCode.SUCCESS
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Exception as error:
+        fail(ExitCode.UNEXPECTED, f"Unexpected error ({type(error).__name__}).")
