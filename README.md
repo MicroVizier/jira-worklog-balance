@@ -1,4 +1,4 @@
-# Jira Worklog Balance
+# <img src="assets/logos/time-gauge.svg" alt="" width="36" height="36" align="absmiddle"> Jira Worklog Balance
 
 ![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)
 ![Docker ready](https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&logoColor=white)
