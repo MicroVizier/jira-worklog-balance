@@ -85,13 +85,22 @@ def count_working_days(start_date: date, end_date: date) -> int:
 # =====================================================================
 # 2. REPORTING PERIOD AND JIRA REST API
 # =====================================================================
-def get_current_user_account_id() -> str:
-    """Fetch the Jira account ID of the authenticated user."""
+@dataclass(frozen=True)
+class JiraUser:
+    """The authenticated user whose worklogs are included in the report."""
+
+    account_id: str
+    display_name: str | None
+
+
+def get_current_user() -> JiraUser:
+    """Fetch the authenticated user's account ID and optional display name."""
     resp = requests.get(
         f"{JIRA_DOMAIN}/rest/api/3/myself", auth=auth, headers=headers, timeout=HTTP_TIMEOUT
     )
     resp.raise_for_status()
-    return resp.json()["accountId"]
+    data = resp.json()
+    return JiraUser(account_id=data["accountId"], display_name=data.get("displayName"))
 
 
 def get_target_period() -> tuple[date, date]:
@@ -156,6 +165,7 @@ def format_duration(seconds: int) -> str:
 class BalanceReport:
     """Monthly totals shared by the text and JSON renderers."""
 
+    user: JiraUser
     start_date: date
     end_date: date
     working_days: int
@@ -178,7 +188,7 @@ class BalanceReport:
 
 def get_balance_summary() -> BalanceReport:
     """Calculate the current user's balance for the reporting period."""
-    my_account_id = get_current_user_account_id()
+    user = get_current_user()
     start_date, end_date = get_target_period()
     jql = build_worklog_jql(start_date, end_date)
 
@@ -215,7 +225,7 @@ def get_balance_summary() -> BalanceReport:
 
         for wl in worklogs:
             # Only count the current user's worklogs.
-            if wl.get("author", {}).get("accountId") != my_account_id:
+            if wl.get("author", {}).get("accountId") != user.account_id:
                 continue
 
             # Remove the JQL margin using the worklog's date in the reporting time zone.
@@ -224,6 +234,7 @@ def get_balance_summary() -> BalanceReport:
                 worked_seconds += wl.get("timeSpentSeconds", 0)
 
     return BalanceReport(
+        user=user,
         start_date=start_date,
         end_date=end_date,
         working_days=working_days,
@@ -242,6 +253,10 @@ def format_json(report: BalanceReport) -> str:
         "id": str(report.id),
         "source": "urn:jira-worklog-balance",
         "generatedAt": report.generated_at.isoformat(timespec="seconds").replace("+00:00", "Z"),
+        "user": {
+            "accountId": report.user.account_id,
+            "displayName": report.user.display_name,
+        },
         "period": {
             "start": report.start_date.isoformat(),
             "end": report.end_date.isoformat(),

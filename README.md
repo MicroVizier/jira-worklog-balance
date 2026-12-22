@@ -178,7 +178,11 @@ and return a nonzero exit code. An empty or unsupported format stops the script 
 Use `unset OUTPUT_FORMAT` to restore the default.
 
 Each report gets a new UUID v4 (`id`) and a UTC creation time (`generatedAt`). The fixed `source` value
-identifies the application without exposing your Jira site or account.
+identifies the application.
+
+`user.accountId` identifies the authenticated Jira user whose worklogs the report covers.
+`user.displayName` contains their display name or `null` if Jira omits it.
+The report omits the email field. Check the user details before sharing the JSON.
 
 The `period` dates are inclusive and use `calendar.timezone`.
 `period.days` counts all calendar days, including weekends and holidays.
@@ -198,6 +202,10 @@ For example, use `jq '.summary.balanceSeconds'` instead of `jq '.balanceSeconds'
   "id": "86eb3298-2b44-4c36-b170-2d514963dbfb",
   "source": "urn:jira-worklog-balance",
   "generatedAt": "2026-12-21T07:30:00Z",
+  "user": {
+    "accountId": "example-account-id",
+    "displayName": "Jan Novák"
+  },
   "period": {
     "start": "2026-12-01",
     "end": "2026-12-20",
