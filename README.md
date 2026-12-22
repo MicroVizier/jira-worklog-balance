@@ -51,19 +51,29 @@ You need a Jira Cloud account with an API token. Run the commands from the proje
 Use Bash for the Docker examples or [run directly with Python](#run-directly-with-python)
 on [Windows](#windows-powershell) or [macOS and Linux](#macos-and-linux).
 
+| Setup                  | Docker (`./run.sh`)        | Python (`main.py`)     |
+| ---------------------- | -------------------------- | ---------------------- |
+| Docker                 | Installed and running      | Not required           |
+| Local Python 3.11+     | Not required               | Required               |
+| Local `.venv`          | Not required               | Recommended            |
+| Jira credentials       | Prompts for missing values | Environment variables  |
+| Jira domain            | Short name or full URL     | Full URL               |
+
 **HTTPS is recommended** to protect your credentials.
 If you use `http://`, the tool prints a warning to standard error and continues. Your email and API token
 will travel over the network unencrypted.
 
 ### Run with Docker (recommended)
 
-Build the image once and rebuild it when the code, dependencies or Dockerfile change.
-Then run [`run.sh`](run.sh) for each report.
+With Docker installed and running, you can skip installing Python locally and creating a `.venv` directory.
+Run [`run.sh`](run.sh) for each report. It builds `jira-worklog-balance:local` only if the image is missing.
 
 ```bash
-docker build -t jira-worklog-balance:local .
 ./run.sh
 ```
+
+After changing `main.py`, `requirements.txt` or `Dockerfile`, run `./run.sh --rebuild` to rebuild the image
+with Docker's cache and run the report. Use `./run.sh --help` to see the available options.
 
 In a terminal, `run.sh` prompts for any missing Jira settings and hides the API token as you type.
 For the domain, `example`, `example.atlassian.net` and `https://example.atlassian.net` all resolve to
@@ -73,7 +83,8 @@ For the domain, `example`, `example.atlassian.net` and `https://example.atlassia
 OUTPUT_FORMAT=json ./run.sh
 ```
 
-The script uses only the local image. Docker removes the read-only container after each run and keeps the image.
+During a build, Docker may pull the base image. To run the report, `run.sh` uses only the local application image.
+Docker removes the read-only container after each run and keeps the image.
 
 ### Configure Jira
 
@@ -91,10 +102,11 @@ export JIRA_API_TOKEN
 
 ### Run Docker manually
 
-After building the image and exporting the Jira settings, you can run the same Docker command as `run.sh`.
+After exporting the Jira settings, build the image and run the report.
 Docker passes the exported variables to the container by name.
 
 ```sh
+docker build --load -t jira-worklog-balance:local .
 docker run --pull=never --rm --read-only \
   -e JIRA_DOMAIN -e JIRA_EMAIL -e JIRA_API_TOKEN \
   -e COUNTRY -e SUBDIVISION -e TIMEZONE -e DAILY_WORKING_HOURS -e OUTPUT_FORMAT \
@@ -102,6 +114,9 @@ docker run --pull=never --rm --read-only \
 ```
 
 ### Run directly with Python
+
+Git ignores `.venv`, so the repository doesn't include the virtual environment. After cloning the repository
+or deleting `.venv`, follow the setup steps for your platform to recreate it and install the dependencies.
 
 #### Windows (PowerShell)
 
@@ -137,18 +152,33 @@ try {
 
 #### macOS and Linux
 
-Use Python 3.11 or later with time zone data for your chosen zone. First, [configure Jira](#configure-jira) in Bash.
-Create a virtual environment and install the dependencies once.
+Use a system with time zone data for your chosen zone. Check that `python3` selects Python 3.11 or later.
+
+```sh
+python3 --version
+```
+
+If `python3` is older than 3.11, use the command or path for a newer Python installation
+(for example, `python3.13`) in place of `python3` when creating the virtual environment.
 
 ```sh
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 ```
 
-Run this command for each report.
+[Configure Jira](#configure-jira) in Bash, then run each report directly without activating the environment.
 
 ```sh
 .venv/bin/python main.py
+```
+
+Alternatively, activate the environment in your current shell and use `python main.py` for each report.
+Run `deactivate` when you're done.
+
+```bash
+source .venv/bin/activate
+python main.py
+deactivate
 ```
 
 ### Clear the token
@@ -176,6 +206,10 @@ export OUTPUT_FORMAT=json
 In JSON mode, a successful run writes one JSON object to standard output. Errors go to standard error
 and return a nonzero exit code. An empty or unsupported format stops the script before it contacts Jira.
 Use `unset OUTPUT_FORMAT` to restore the default.
+
+When standard output is a terminal and `jq` is installed, `run.sh` uses it to format the JSON.
+Without `jq` or when piping or redirecting output, the JSON stays on one line.
+Docker build messages go to standard error.
 
 Each report gets a new UUID v4 (`id`) and a UTC creation time (`generatedAt`). The fixed `source` value
 identifies the application.

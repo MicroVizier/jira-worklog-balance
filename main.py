@@ -281,27 +281,48 @@ def format_json(report: BalanceReport) -> str:
     })
 
 
-def format_text(report: BalanceReport) -> str:
-    """Render the English summary for terminal output."""
+def format_text(report: BalanceReport, *, color: bool = False) -> str:
+    """Render the dashboard, optionally highlighting the title, progress and balance with ANSI colors."""
+    def style(text: str, code: str) -> str:
+        return f"\033[{code}m{text}\033[0m" if color else text
+
     diff_seconds = report.balance_seconds
     if diff_seconds > 0:
-        balance = f"+{format_duration(diff_seconds)} (overtime)"
+        balance = f"▲  +{format_duration(diff_seconds)}  Overtime"
+        accent = "32"
     elif diff_seconds < 0:
-        balance = f"-{format_duration(diff_seconds)} (shortfall)"
+        balance = f"▼  -{format_duration(diff_seconds)}  Shortfall"
+        accent = "31"
     else:
-        balance = format_duration(diff_seconds)
+        balance = f"✓  {format_duration(diff_seconds)}  On target"
+        accent = "34"
 
-    day_label = "day" if report.working_days == 1 else "days"
+    if report.expected_seconds:
+        # Cap only the bar so overtime still shows the actual percentage.
+        width = 40
+        filled = min(width, width * report.logged_seconds // report.expected_seconds)
+        bar = style("█" * filled, accent) + style("░" * (width - filled), "2")
+        progress = f"{bar}  {100 * report.logged_seconds / report.expected_seconds:.1f} %"
+    else:
+        progress = "No working days in this period"
+
+    region = f"{report.country}-{report.subdivision}" if report.subdivision else report.country
     daily_duration = format_duration(report.daily_working_seconds).removesuffix(" 00 m")
-    expected = format_duration(report.expected_seconds)
+    rule = style("─" * 54, "2")
     return "\n".join([
-        "=" * 60,
-        "MONTHLY WORKING TIME BALANCE (THROUGH YESTERDAY)",
-        f"Reporting period:       {report.start_date.isoformat()} – {report.end_date.isoformat()}",
-        f"Total logged time:      {format_duration(report.logged_seconds)}",
-        f"Expected working time:  {report.working_days} {day_label} × {daily_duration} = {expected}",
-        f"Balance:                {balance}",
-        "=" * 60,
+        "  " + style("⏱  Jira Worklog Balance", "1;36"),
+        f"  {report.start_date:%B %Y} · Through yesterday",
+        f"  {rule}",
+        f"  Period        {report.start_date} – {report.end_date}",
+        f"  Working days  {report.working_days} × {daily_duration}",
+        "",
+        "  Expected      " + style(format_duration(report.expected_seconds), "1"),
+        "  Logged        " + style(format_duration(report.logged_seconds), "1"),
+        "",
+        f"  {progress}",
+        "",
+        "  " + style(balance, f"1;{accent}"),
+        f"  {rule}",
     ])
 
 
@@ -313,7 +334,11 @@ if __name__ == "__main__":
         )
     try:
         report = get_balance_summary()
-        print(format_json(report) if OUTPUT_FORMAT == "json" else format_text(report))
+        if OUTPUT_FORMAT == "json":
+            print(format_json(report))
+        else:
+            terminal = sys.stdout.isatty() or os.getenv("JIRA_REPORT_TTY") == "1"
+            print(format_text(report, color=terminal and not os.getenv("NO_COLOR")))
     except requests.exceptions.Timeout:
         raise SystemExit("Jira request timed out. Check your connection and try again.") from None
     except requests.exceptions.ConnectionError:
