@@ -1,5 +1,6 @@
 # <img src="assets/logos/time-gauge.svg" alt="" width="36" height="36" align="absmiddle"> Jira Worklog Balance
 
+![Jira Cloud REST API v3](https://img.shields.io/badge/Jira_Cloud-REST_API_v3-0052CC?logo=jira&logoColor=white)
 ![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)
 ![Docker ready](https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&logoColor=white)
 [![MIT License](https://img.shields.io/badge/License-MIT-green)](LICENSE)
@@ -40,9 +41,13 @@ The tool counts your own worklogs by start time, including work logged on weeken
 
 A positive balance means overtime. A negative balance shows how much time you're short (`shortfall`).
 
+## Jira compatibility
+
+Jira Worklog Balance uses the **Jira Cloud REST API v3**. It does not support Jira Server or Jira Data Center.
+
 ## Quick start
 
-You need a Jira account with an API token. Run the commands from the project directory.
+You need a Jira Cloud account with an API token. Run the commands from the project directory.
 Use Bash for the Docker examples or [run directly with Python](#run-directly-with-python)
 on [Windows](#windows-powershell) or [macOS and Linux](#macos-and-linux).
 
@@ -175,8 +180,13 @@ Use `unset OUTPUT_FORMAT` to restore the default.
 Each report gets a new UUID v4 (`id`) and a UTC creation time (`generatedAt`). The fixed `source` value
 identifies the application without exposing your Jira site or account.
 
-The `period` dates are inclusive and use `calendar.timezone`. All durations are integer seconds.
-`calendar.subdivision` is `null` for a national calendar. A negative `summary.balanceSeconds` means a shortfall.
+The `period` dates are inclusive and use `calendar.timezone`.
+`period.days` counts all calendar days, including weekends and holidays.
+`summary.workingDays` counts only working days in the configured calendar.
+`period.isFullMonth` is `true` when the report covers an entire calendar month.
+`calendar.subdivision` is `null` for a national calendar.
+
+Work time is measured in whole seconds. A negative `summary.balanceSeconds` means a shortfall.
 
 If you use the earlier flat JSON, update your field paths even though `schemaVersion` remains `1`.
 Calendar settings moved under `calendar` and calculated totals under `summary`.
@@ -188,7 +198,12 @@ For example, use `jq '.summary.balanceSeconds'` instead of `jq '.balanceSeconds'
   "id": "86eb3298-2b44-4c36-b170-2d514963dbfb",
   "source": "urn:jira-worklog-balance",
   "generatedAt": "2026-12-21T07:30:00Z",
-  "period": {"start": "2026-12-01", "end": "2026-12-20"},
+  "period": {
+    "start": "2026-12-01",
+    "end": "2026-12-20",
+    "days": 20,
+    "isFullMonth": false
+  },
   "calendar": {
     "timezone": "Europe/Prague",
     "country": "CZ",
@@ -237,10 +252,6 @@ For a 7-hour 30-minute day, use `7.5` or `7,5`. Over 10 working days, the expect
 ```bash
 export DAILY_WORKING_HOURS=7.5
 ```
-
-## Planned features
-
-- A choice of English or Czech output
 
 ## Suggested GitHub topics
 

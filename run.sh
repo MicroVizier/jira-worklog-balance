@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-# Run the Jira worklog balance report using the local Docker image.
+# Build the local Docker image and run the Jira worklog balance report.
 #
 # Usage:
 #   ./run.sh
@@ -16,9 +16,15 @@
 #   example.atlassian.net
 #   https://example.atlassian.net
 #
-# See README.md for build instructions and optional configuration.
+# See README.md for optional configuration.
 
 set -euo pipefail
+
+project_dir="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+image="jira-worklog-balance:local"
+
+# Build before prompting for credentials and reserve stdout for the report.
+docker build --load -t "$image" "$project_dir" >&2
 
 if [[ -z ${JIRA_DOMAIN:-} && -t 0 ]]; then
     read -r -p 'Jira domain (e.g. example or https://example.atlassian.net): ' JIRA_DOMAIN || exit 1
@@ -51,4 +57,4 @@ fi
 exec docker run --pull=never --rm --read-only \
     -e JIRA_DOMAIN -e JIRA_EMAIL -e JIRA_API_TOKEN \
     -e COUNTRY -e SUBDIVISION -e TIMEZONE -e DAILY_WORKING_HOURS -e OUTPUT_FORMAT \
-    jira-worklog-balance:local
+    "$image"

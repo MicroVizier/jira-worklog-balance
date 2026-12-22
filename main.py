@@ -245,6 +245,7 @@ def format_json(report: BalanceReport) -> str:
         "period": {
             "start": report.start_date.isoformat(),
             "end": report.end_date.isoformat(),
+            "days": (report.end_date - report.start_date).days + 1,
             "isFullMonth": (
                 report.start_date == report.end_date.replace(day=1)
                 and (report.end_date + timedelta(days=1)).day == 1
