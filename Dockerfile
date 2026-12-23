@@ -2,7 +2,6 @@ FROM python:3.13-slim
 
 LABEL org.opencontainers.image.title="Jira Worklog Balance" \
       org.opencontainers.image.description="Calculate monthly working time balance from Jira worklogs." \
-      org.opencontainers.image.authors="Martin Caslava" \
       org.opencontainers.image.licenses="MIT"
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
